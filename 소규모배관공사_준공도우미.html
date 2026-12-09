@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>공사지원 도우미 - 소규모 배관공사 준공보고 도우미 v1.11</title>
+<title>공사지원 도우미 - 소규모 배관공사 준공보고 도우미 v1.13</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
@@ -145,8 +145,8 @@
     <a href="공사일정관리_도우미.html">⑥ 공사 일정 관리 도우미</a>
     <a href="굴착허가도면_도우미.html">⑦ 굴착허가 도면 도우미</a>
   </div>
-  <h1>소규모 배관공사 준공보고 도우미 <span id="verTag" style="font-size:13px;font-weight:600;color:#fff;background:#2f6f9f;border-radius:10px;padding:2px 9px;vertical-align:middle">v1.11 (2026-12-09)</span></h1>
-  <p id="verNote" style="margin:-4px 0 8px;font-size:12px;color:#667">최근 수정: 새 준공계 양식(준공연장·청구금액, 재질 괄호표기, "○○ 폐지"/"소규모공사" 공사명) 인식, 착공일 인식 오류 수정</p>
+  <h1>소규모 배관공사 준공보고 도우미 <span id="verTag" style="font-size:13px;font-weight:600;color:#fff;background:#2f6f9f;border-radius:10px;padding:2px 9px;vertical-align:middle">v1.13 (2026-12-09)</span></h1>
+  <p id="verNote" style="margin:-4px 0 8px;font-size:12px;color:#667">최근 수정: 원 단위 발주서 금액을 천원으로 환산, 폐지 발주서 매칭 오류 수정("영천시"·"(폐지)" 표기 무시), 새 준공계 양식(준공연장·청구금액, 재질 괄호표기, "○○ 폐지"/"소규모공사" 공사명) 인식, 착공일 인식 오류 수정</p>
   <p class="sub">준공계 PDF 업로드 → 아래 탭에서 원하는 결과물 생성. 모든 처리는 브라우저 안에서만 이루어집니다.</p>
 
   <div class="card">
@@ -1374,14 +1374,16 @@ function coreName(name){
 }
 
 function matchOrderRowToSite(site, rows){
-  const norm = s => (s||'').replace(/\s+/g,'');
+  // "(폐지)" 표기와 발주서 공사명 칸의 "영천시" 같은 시 이름은 매칭에서 뺀다
+  const clean = s => (s||'').replace(/\(\s*폐\s*지\s*\)/g,'').replace(/(^|\s)[가-힣]+시(?=\s)/g,' ');
+  const norm = s => clean(s).replace(/\s+/g,'');
   const siteName = norm(site.name);
   if(!siteName) return null;
   let best = rows.find(r => norm(r.rowText).includes(siteName));
   if(!best) best = rows.find(r => norm(r.name).length>=2 && siteName.includes(norm(r.name)));
   if(!best){
-    const siteCore = coreName(site.name);
-    if(siteCore && siteCore.length>=2) best = rows.find(r => coreName(r.name)===siteCore);
+    const siteCore = coreName(clean(site.name));
+    if(siteCore && siteCore.length>=2) best = rows.find(r => coreName(clean(r.name))===siteCore);
   }
   return best || null;
 }
@@ -1413,6 +1415,10 @@ async function loadOrderDoc(file){
     const orderNo = extractOrderNo(fullText, file.name);
     const title = extractOrderTitle(fullText);
     const rows = parseOrderRows(pages);
+    // 발주서마다 금액 단위가 다름: "(단위:천원/부가세별도)" 또는 "(단위: 원/부가세별도)". 공사규모표는 천원 단위라
+    // 원 단위 발주서는 배관·포장 금액을 1/1000로 바꿔 넣는다.
+    const wonUnit = /단\s*위\s*[:：]?\s*원/.test(fullText) && !/단\s*위\s*[:：]?\s*천\s*원/.test(fullText);
+    if(wonUnit) rows.forEach(r=>{ r.pipe = Math.round((r.pipe||0)/1000); r.pave = Math.round((r.pave||0)/1000); });
     const entry = {name:file.name, orderNo, title, rowCount:rows.length, matchedNames:[]};
     orderFiles.push(entry);
     renderOrderList();

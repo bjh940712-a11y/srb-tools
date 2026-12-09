@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>공사지원 도우미 - 소규모 배관공사 준공보고 도우미 v1.1</title>
+<title>공사지원 도우미 - 소규모 배관공사 준공보고 도우미 v1.11</title>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
@@ -145,8 +145,8 @@
     <a href="공사일정관리_도우미.html">⑥ 공사 일정 관리 도우미</a>
     <a href="굴착허가도면_도우미.html">⑦ 굴착허가 도면 도우미</a>
   </div>
-  <h1>소규모 배관공사 준공보고 도우미 <span id="verTag" style="font-size:13px;font-weight:600;color:#fff;background:#2f6f9f;border-radius:10px;padding:2px 9px;vertical-align:middle">v1.1 (2026-11-25)</span></h1>
-  <p id="verNote" style="margin:-4px 0 8px;font-size:12px;color:#667">최근 수정: 메뉴에 ⑦ 굴착허가 도면 도우미 추가</p>
+  <h1>소규모 배관공사 준공보고 도우미 <span id="verTag" style="font-size:13px;font-weight:600;color:#fff;background:#2f6f9f;border-radius:10px;padding:2px 9px;vertical-align:middle">v1.11 (2026-12-09)</span></h1>
+  <p id="verNote" style="margin:-4px 0 8px;font-size:12px;color:#667">최근 수정: 새 준공계 양식(준공연장·청구금액, 재질 괄호표기, "○○ 폐지"/"소규모공사" 공사명) 인식, 착공일 인식 오류 수정</p>
   <p class="sub">준공계 PDF 업로드 → 아래 탭에서 원하는 결과물 생성. 모든 처리는 브라우저 안에서만 이루어집니다.</p>
 
   <div class="card">
@@ -424,22 +424,27 @@ async function extractPdfText(file){
 }
 function pat(label){ return label.split('').map(ch=>ch.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')).join('\\s*'); }
 function extractField(text, label, nextLabel){
-  const re = new RegExp(pat(label)+'\\s*[:：]\\s*([\\s\\S]*?)(?='+pat(nextLabel)+'\\s*[:：])');
+  // nextLabel은 배열도 받는다(양식마다 다음 항목 이름이 다름: 기존 "준공청구금액" / 종보건설 "청구금액")
+  const nx = (Array.isArray(nextLabel)?nextLabel:[nextLabel]).map(pat).join('|');
+  const re = new RegExp(pat(label)+'\\s*[:：]\\s*([\\s\\S]*?)(?=(?:'+nx+')\\s*[:：])');
   const m = text.match(re);
   // the next field's numbered prefix ("2.", "3." ...) gets swept into the capture since it
   // precedes the next label text; strip a trailing bare number+dot before returning.
-  return m ? m[1].replace(/\s+/g,' ').replace(/\s*\d+\.\s*$/,'').trim() : '';
+  // 단, 날짜(2026.12.03.)처럼 앞이 숫자+점이면 번호가 아니므로 자르지 않는다.
+  return m ? m[1].replace(/\s+/g,' ').replace(/(^|[^\d.])\s*\d+\.\s*$/,'$1').trim() : '';
 }
 function parseJungongye(text){
   const company = (text.match(/^\s*([\s\S]*?)(?:주\s*소|TEL)/)||['',''])[1].replace(/\s+/g,'').trim();
   // 공사명 뒤에 "인입관 공사" 같은 공사종류 텍스트가 붙어 있으면 제거한다. 발주문서의 공사명에는
   // 이 텍스트가 없어서(예: "금호읍 방금화주택") 그대로 두면 발주문서와 공사명 매칭이 실패한다.
-  let name = extractField(text,'공사명','공사위치').replace(/\s*인입관\s*공사\s*$/,'').trim();
+  let name = extractField(text,'공사명',['공사위치','준공연장','준공길이','계약금액']).replace(/\s*(인입관|소규모)\s*공사\s*$/,'').trim();
   // 폐지공사는 "OOO 폐지 공사"로 끝나는데, "폐지 공사" 텍스트 대신 "(폐지)"만 짧게 붙인다.
-  if(/폐지\s*공사\s*$/.test(name)) name = name.replace(/\s*폐지\s*공사\s*$/,'') + '(폐지)';
-  const lenRaw = extractField(text,'준공길이','계약금액');
-  const contractRaw = extractField(text,'계약금액','준공청구금액'); // 계약금액 = 준공검사조서의 발주금액
-  const amtRaw = extractField(text,'준공청구금액','착공년월일'); // 준공청구금액 = 준공금액/준공금 청구금액에 쓰이는 실제 지급기준 금액
+  // 종보건설 양식은 "OOO 폐지"로 끝남
+  const isAbandon = /폐지(\s*공사)?\s*$/.test(name);
+  if(isAbandon) name = name.replace(/\s*폐지(\s*공사)?\s*$/,'') + '(폐지)';
+  const lenRaw = extractField(text,'준공길이','계약금액') || extractField(text,'준공연장','계약금액');
+  const contractRaw = extractField(text,'계약금액',['준공청구금액','청구금액']); // 계약금액 = 준공검사조서의 발주금액
+  const amtRaw = extractField(text,'준공청구금액','착공년월일') || extractField(text,'청구금액',['시공업체','착공년월일']); // 준공청구금액 = 준공금액/준공금 청구금액에 쓰이는 실제 지급기준 금액
   const startRaw = extractField(text,'착공년월일','준공년월일');
   const endMatch = text.match(new RegExp(pat('준공년월일')+'\\s*[:：]\\s*([\\s\\S]*?)(?=첨\\s*부)'));
   const endRaw2 = endMatch ? endMatch[1].trim() : '';
@@ -448,13 +453,15 @@ function parseJungongye(text){
   // 철거 건은 전체 길이가 아니라 실제 철거한 길이만큼을 음수 연장으로 기록한다.
   const pm = lenRaw.match(/^([A-Za-z가-힣]+)/);
   const pressure = pm ? pm[1] : '';
-  const md = lenRaw.match(/([A-Za-z]+)\s*(\d+)\s*A/);
+  // 재질이 괄호 안에 있는 양식도 있음: "LP(PLP) 50A-2.0 M"
+  const md = lenRaw.match(/([A-Za-z]+)\)?\s*(\d+)\s*A/);
   const material = md ? md[1] : '';
   const dia = md ? parseInt(md[2],10) : 0;
   const demo = lenRaw.match(/([\d.]+)\s*M\s*중\s*([\d.]+)\s*M\s*철거/);
   let length;
   if(demo){ length = -parseFloat(demo[2]); }
-  else { const lm2 = [...lenRaw.matchAll(/([\d.]+)\s*M/g)].pop(); length = lm2 ? parseFloat(lm2[1]) : 0; }
+  else { const lm2 = [...lenRaw.matchAll(/([\d.]+)\s*M/g)].pop(); length = lm2 ? parseFloat(lm2[1]) : 0;
+    if(isAbandon && length > 0) length = -length; }      // 폐지인데 철거 길이만 적힌 양식("2.0 M")은 음수로
 
   const amtM = amtRaw.match(/([\d]{1,3}(?:,\d{3})*)/);
   const amount = amtM ? parseInt(amtM[1].replace(/,/g,''),10) : 0;
